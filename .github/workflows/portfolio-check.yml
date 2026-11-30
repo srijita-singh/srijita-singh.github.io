@@ -1,0 +1,47 @@
+name: Portfolio checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python -m pip install playwright==1.56.0
+      - name: Check layouts, assets, navigation and timing model
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as runtime:
+              browser = runtime.chromium.launch(channel='chrome')
+              for width in (390, 768, 1440):
+                  for theme in ('light', 'dark'):
+                      page = browser.new_page(viewport={'width': width, 'height': 900}, color_scheme=theme, reduced_motion='reduce')
+                      errors = []
+                      page.on('pageerror', lambda error: errors.append(str(error)))
+                      page.goto(Path('index.html').resolve().as_uri())
+                      assert page.title().startswith('Srijita Singh')
+                      assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
+                      assert page.locator('img').evaluate('(img) => img.complete && img.naturalWidth > 0')
+                      for href in page.locator('a[href^="#"]').evaluate_all('(links) => links.map(a => a.hash)'):
+                          assert page.locator(href).count() == 1, href
+                      page.keyboard.press('Tab')
+                      assert page.locator(':focus').inner_text() == 'Skip to content'
+                      page.locator('#theme').click()
+                      assert page.locator('html').get_attribute('data-theme') != theme
+                      page.locator('#res').focus()
+                      page.keyboard.press('End')
+                      assert page.locator('#delay').inner_text() == '1100'
+                      assert not errors, errors
+                      page.close()
+                      print(f'Passed {width}px / {theme}')
+              browser.close()
+          PY
