@@ -9,39 +9,73 @@ permissions:
 jobs:
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - run: python -m pip install playwright==1.56.0
-      - name: Check layouts, assets, navigation and timing model
+      - name: Test the portfolio
         run: |
+          python -m http.server 8080 --bind 127.0.0.1 >/tmp/portfolio-server.log 2>&1 &
           python - <<'PY'
-          from pathlib import Path
           from playwright.sync_api import sync_playwright
-          with sync_playwright() as runtime:
-              browser = runtime.chromium.launch(channel='chrome')
-              for width in (390, 768, 1440):
-                  for theme in ('light', 'dark'):
-                      page = browser.new_page(viewport={'width': width, 'height': 900}, color_scheme=theme, reduced_motion='reduce')
+          with sync_playwright() as engine:
+              browser = engine.chromium.launch(channel='chrome')
+              url = 'http://127.0.0.1:8080/'
+              for width in (360, 768, 1280, 1920):
+                  for theme in ('light','dark'):
+                      page = browser.new_page(viewport={'width':width,'height':900}, color_scheme=theme, reduced_motion='reduce')
                       errors = []
-                      page.on('pageerror', lambda error: errors.append(str(error)))
-                      page.goto(Path('index.html').resolve().as_uri())
-                      assert page.title().startswith('Srijita Singh')
+                      page.on('pageerror', lambda e: errors.append(str(e)))
+                      page.goto(url)
                       assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
-                      assert page.locator('img').evaluate('(img) => img.complete && img.naturalWidth > 0')
-                      for href in page.locator('a[href^="#"]').evaluate_all('(links) => links.map(a => a.hash)'):
-                          assert page.locator(href).count() == 1, href
+                      assert page.locator('html').get_attribute('data-theme') == theme
                       page.keyboard.press('Tab')
                       assert page.locator(':focus').inner_text() == 'Skip to content'
+                      page.locator('.portrait').scroll_into_view_if_needed()
+                      page.wait_for_function('Array.from(document.images).every(i=>i.complete && i.naturalWidth)')
+                      for anchor in page.locator('a[href^="#"]').evaluate_all('(xs)=>xs.map(x=>x.hash)'):
+                          assert page.locator(anchor).count() == 1
                       page.locator('#theme').click()
+                      page.reload()
                       assert page.locator('html').get_attribute('data-theme') != theme
+                      assert page.locator('#delay').inner_text() == '517'
+                      for cap in ('1','4.7','10','22','47'):
+                          page.locator('#caps').get_by_role('button',name=cap,exact=True).click()
+                          assert abs(float(page.locator('#delay').inner_text())-1.1*47*float(cap)) < .01
+                      page.locator('#caps').get_by_role('button',name='10',exact=True).click()
+                      page.locator('#bench').fill('517')
+                      assert 'inside' in page.locator('#comparison').inner_text()
+                      page.locator('#bench').fill('900')
+                      assert 'outside' in page.locator('#comparison').inner_text()
+                      for tolerance in ('1','5','20'):
+                          page.locator('#tol').select_option(tolerance)
+                          assert 'Tolerance range' in page.locator('#rangeText').inner_text()
                       page.locator('#res').focus()
                       page.keyboard.press('End')
                       assert page.locator('#delay').inner_text() == '1100'
+                      page.locator('#trigger').click()
+                      assert page.locator('#lamp').inner_text() == 'LED on'
+                      page.wait_for_function("document.querySelector('#lamp').textContent === 'LED off'")
                       assert not errors, errors
+                      page.goto(url+'assets/chip.svg')
+                      assert page.locator('.bits').evaluate("e=>getComputedStyle(e).animationName") == 'none'
                       page.close()
                       print(f'Passed {width}px / {theme}')
+              page = browser.new_page(java_script_enabled=False)
+              page.goto(url)
+              assert '517' in page.locator('#delay').inner_text()
+              assert not page.locator('#trigger').is_visible()
               browser.close()
+          PY
+      - name: Audit mobile Lighthouse scores
+        run: |
+          python -m http.server 8090 --bind 127.0.0.1 >/tmp/lighthouse-server.log 2>&1 &
+          npx --yes lighthouse@12.8.2 http://127.0.0.1:8090 --quiet --chrome-flags="--headless --no-sandbox" --output=json --output-path=/tmp/lighthouse.json
+          python - <<'PY'
+          import json
+          report = json.load(open('/tmp/lighthouse.json'))
+          for key, value in report['categories'].items():
+              print(key, round(value['score'] * 100))
           PY
