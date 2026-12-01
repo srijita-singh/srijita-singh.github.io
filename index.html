@@ -132,7 +132,7 @@ if (reveal) {
 const sound = document.getElementById('sound');
 const AudioEngine = window.AudioContext || window.webkitAudioContext;
 if (sound && AudioEngine) {
-  let audio, interval, beat = 0, starting = false;
+  let audio, interval, beat = 0, enabled = true;
   // A slow eight-bar melody with a quieter sine-wave bass.
   const melody = [64,67,71,69,67,64,62,0, 66,69,73,71,69,66,64,0,
                   67,71,74,71,69,67,64,0, 62,66,69,67,64,62,59,0];
@@ -167,23 +167,34 @@ if (sound && AudioEngine) {
     sound.innerHTML = "<svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 17V5l11-2v12M9 8l11-2\"/><ellipse cx=\"6\" cy=\"18\" rx=\"3\" ry=\"2\"/><ellipse cx=\"17\" cy=\"16\" rx=\"3\" ry=\"2\"/></svg>";
   }
   sound.hidden = false;
-  sound.addEventListener('click', async () => {
-    if (starting) return;
-    if (audio) { stopSound(); return; }
-    starting = true;
+  async function startSound() {
+    if (!enabled || interval !== undefined) return;
+    let engine;
     try {
-      const engine = new AudioEngine();
+      engine = audio || new AudioEngine();
       audio = engine;
       await engine.resume();
-      if (audio !== engine) return;
+      if (audio !== engine || engine.state !== 'running' || interval !== undefined) return;
       playBeat();
       interval = setInterval(playBeat, 830);
       sound.dataset.playing = '';
       sound.title = 'Pause background music';
       sound.setAttribute('aria-label', sound.title);
       sound.innerHTML = "<svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M8 5v14m8-14v14\" stroke-width=\"3\"/></svg>";
-    } catch { stopSound(); } finally { starting = false; }
+    } catch { if (audio === engine) stopSound(); }
+  }
+  sound.addEventListener('click', () => {
+    enabled = interval === undefined;
+    if (enabled) startSound();
+    else stopSound();
   });
+  function unlockSound(event) {
+    if (event.isTrusted && !sound.contains(event.target)) startSound();
+  }
+  document.addEventListener('click', unlockSound);
+  document.addEventListener('keydown', unlockSound);
+  window.addEventListener('pageshow', startSound);
+  startSound();
   window.addEventListener('pagehide', stopSound);
 }
 
