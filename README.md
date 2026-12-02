@@ -12,9 +12,9 @@
 
 ## Publish to GitHub Pages
 
-1. Place these files in the root of suru07/suru07.github.io, preserving the directories.
+1. Place these files in the root of srijita-singh/srijita-singh.github.io, preserving the directories.
 2. Commit to main. Under Settings → Pages select Deploy from a branch, main, / (root), and save.
-3. In Actions check the Pages deployment and Portfolio checks runs. Open https://suru07.github.io/ and test the timer.
+3. In Actions check the Pages deployment and Portfolio checks runs. Open https://srijita-singh.github.io/ and test the timer.
 4. Future edits to main trigger another release. For a local preview, run python -m http.server from the folder and open localhost:8000.
 
 ## Editorial placeholders
